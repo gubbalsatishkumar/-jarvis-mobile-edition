@@ -934,3 +934,63 @@ function add(t, w) {
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch((err) => console.log('SW error:', err));
 }
+// === JARVIS V2 NATIVE ANDROID BRIDGE ===
+const NativeBridge = {
+  isNative() {
+    return typeof window.AndroidJarvis !== "undefined";
+  },
+  callContact(contactName) {
+    if (this.isNative() && window.AndroidJarvis.callContact) {
+      window.AndroidJarvis.callContact(contactName);
+      return true;
+    }
+    return false;
+  },
+  openApp(appName) {
+    if (this.isNative() && window.AndroidJarvis.openApp) {
+      window.AndroidJarvis.openApp(appName);
+      return true;
+    }
+    return false;
+  },
+  setFlashlight(turnOn) {
+    if (this.isNative() && window.AndroidJarvis.toggleFlashlight) {
+      window.AndroidJarvis.toggleFlashlight(Boolean(turnOn));
+      return true;
+    }
+    return false;
+  }
+};
+
+function handleJarvisCommand(rawText) {
+  const cmd = rawText.toLowerCase().trim();
+
+  if (cmd.startsWith("call ")) {
+    const target = rawText.slice(5).trim();
+    if (NativeBridge.callContact(target)) {
+      speak(`Calling ${target}.`);
+      return;
+    }
+  }
+
+  if (cmd.startsWith("open ")) {
+    const app = rawText.slice(5).trim();
+    if (NativeBridge.openApp(app)) {
+      speak(`Opening ${app}.`);
+      return;
+    }
+  }
+
+  if (cmd.includes("flashlight on") || cmd.includes("torch on")) {
+    if (NativeBridge.setFlashlight(true)) {
+      speak("Flashlight enabled.");
+      return;
+    }
+  }
+  if (cmd.includes("flashlight off") || cmd.includes("torch off")) {
+    if (NativeBridge.setFlashlight(false)) {
+      speak("Flashlight disabled.");
+      return;
+    }
+  }
+}
