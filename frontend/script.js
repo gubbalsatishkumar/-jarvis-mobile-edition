@@ -321,6 +321,86 @@ function getWorkoutResponse(t) {
   return "Today's Workout, Boss — " + WORKOUT_PLAN[planDay];
 }
 
+// ===== JARVIS V2 NATIVE ANDROID BRIDGE =====
+const NativeBridge = {
+  getBridge() {
+    return window.JarvisNative || window.AndroidJarvis || null;
+  },
+  isNative() {
+    return this.getBridge() !== null;
+  },
+  callContact(contactName) {
+    const bridge = this.getBridge();
+    if (bridge && bridge.callContact) {
+      return Boolean(bridge.callContact(contactName));
+    }
+    return false;
+  },
+  openApp(appName) {
+    const bridge = this.getBridge();
+    if (bridge && bridge.openApp) {
+      return Boolean(bridge.openApp(appName));
+    }
+    return false;
+  },
+  setFlashlight(turnOn) {
+    const bridge = this.getBridge();
+    if (bridge && bridge.toggleFlashlight) {
+      bridge.toggleFlashlight(Boolean(turnOn));
+      return true;
+    }
+    return false;
+  }
+};
+
+function handleJarvisCommand(rawText) {
+  const cmd = rawText.toLowerCase().trim();
+
+  // 1. Flashlight Control
+  if (cmd.includes("flashlight on") || cmd.includes("torch on") || cmd.includes("turn on flashlight") || cmd.includes("turn on the flashlight")) {
+    if (NativeBridge.setFlashlight(true)) {
+      return "Flashlight enabled, Boss.";
+    }
+  }
+  if (cmd.includes("flashlight off") || cmd.includes("torch off") || cmd.includes("turn off flashlight") || cmd.includes("turn off the flashlight")) {
+    if (NativeBridge.setFlashlight(false)) {
+      return "Flashlight disabled, Boss.";
+    }
+  }
+
+  // 2. Call Contact by Name (e.g., "call Mom", "call Dad", "call My Life")
+  if (cmd.startsWith("call ") || cmd.startsWith("dial ")) {
+    const target = rawText.replace(/^(call|dial)\s+/i, "").replace(/^(to|my)\s+/i, "").trim();
+    if (target && NativeBridge.isNative()) {
+      if (NativeBridge.callContact(target)) {
+        return `Calling ${target}, Boss.`;
+      }
+      return `Could not find ${target} in your contacts, Boss.`;
+    }
+  }
+
+  // 3. Open Any Installed App (e.g., "open WhatsApp", "open Camera", "open YouTube")
+  if (cmd.startsWith("open ") || cmd.startsWith("launch ")) {
+    const app = rawText.replace(/^(open|launch)\s+/i, "").replace(/\s+app$/i, "").trim();
+    if (app && NativeBridge.isNative()) {
+      if (NativeBridge.openApp(app)) {
+        return `Opening ${app}, Boss.`;
+      }
+      return `Could not find ${app} on your device, Boss.`;
+    }
+  }
+
+  return null;
+}
+
+// Automatically triggered by JarvisWakeService when "Jarvis Arise" wakes the phone
+window.onJarvisWake = function () {
+  speak("At your service, Boss.");
+  setTimeout(() => {
+    if (micBtn) micBtn.click();
+  }, 1200);
+};
+
 // ===== 3. ALL TOOLS (EPISODE 06 + SAFE ALBUM + EMAIL + ANDROID INTENTS - ZERO QUOTA) =====
 async function fetchToolJson(url) {
   const res = await fetch(url);
@@ -343,6 +423,9 @@ function handleEmailCommand(text) {
 
   // Open Gmail / Inbox directly
   if (t === 'email' || t === 'gmail' || t.includes('open email') || t.includes('open gmail') || t.includes('check email') || t.includes('check gmail')) {
+    if (NativeBridge.isNative() && NativeBridge.openApp('gmail')) {
+      return 'Opening Gmail, Boss.';
+    }
     window.location.href = ANDROID_APPS.gmail;
     return 'Opening Gmail, Boss.';
   }
@@ -370,6 +453,10 @@ function handleEmailCommand(text) {
 
 async function handleTools(text) {
   const t = text.toLowerCase().trim();
+
+  // Native Android APK Bridge (Calls, Apps, Flashlight)
+  const nativeReply = handleJarvisCommand(text);
+  if (nativeReply) return nativeReply;
 
   // Owner Identity Verification
   if (t.includes('recognize me') || t.includes('recognise me') || t.includes('who am i') || t.includes('verify me')) {
@@ -428,19 +515,25 @@ async function handleTools(text) {
 
   // Open Instagram
   if (t.includes('instagram') || t.includes('insta')) {
+    if (NativeBridge.isNative() && NativeBridge.openApp('instagram')) {
+      return 'Opening Instagram, Boss.';
+    }
     window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
     return 'Opening Instagram, Boss.';
   }
 
-  // Open Native Android Apps via Intent
+  // Open Native Android Apps via Intent Fallback
   for (const [appName, intentUrl] of Object.entries(ANDROID_APPS)) {
     if (t.includes('open ' + appName) || t === appName) {
+      if (NativeBridge.isNative() && NativeBridge.openApp(appName)) {
+        return `Launching ${appName.charAt(0).toUpperCase() + appName.slice(1)}, Boss.`;
+      }
       window.location.href = intentUrl;
       return `Launching ${appName.charAt(0).toUpperCase() + appName.slice(1)}, Boss.`;
     }
   }
 
-  // Make Phone Calls
+  // Make Phone Calls (Fallback for raw phone numbers)
   if (t.includes('call') || t.includes('dial')) {
     const phoneMatch = t.match(/(\+?\d[\d\s-]{6,15}\d)/);
     if (phoneMatch) {
@@ -563,6 +656,9 @@ async function handleTools(text) {
     if (q) {
       window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q), '_blank', 'noopener,noreferrer');
       return 'Searching YouTube for ' + q + ', Boss.';
+    }
+    if (NativeBridge.isNative() && NativeBridge.openApp('youtube')) {
+      return 'Opening YouTube, Boss.';
     }
     window.open('https://youtube.com', '_blank', 'noopener,noreferrer');
     return 'Opening YouTube, Boss.';
@@ -933,64 +1029,4 @@ function add(t, w) {
 // ===== 9. PWA SERVICE WORKER REGISTRATION =====
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch((err) => console.log('SW error:', err));
-}
-// === JARVIS V2 NATIVE ANDROID BRIDGE ===
-const NativeBridge = {
-  isNative() {
-    return typeof window.AndroidJarvis !== "undefined";
-  },
-  callContact(contactName) {
-    if (this.isNative() && window.AndroidJarvis.callContact) {
-      window.AndroidJarvis.callContact(contactName);
-      return true;
-    }
-    return false;
-  },
-  openApp(appName) {
-    if (this.isNative() && window.AndroidJarvis.openApp) {
-      window.AndroidJarvis.openApp(appName);
-      return true;
-    }
-    return false;
-  },
-  setFlashlight(turnOn) {
-    if (this.isNative() && window.AndroidJarvis.toggleFlashlight) {
-      window.AndroidJarvis.toggleFlashlight(Boolean(turnOn));
-      return true;
-    }
-    return false;
-  }
-};
-
-function handleJarvisCommand(rawText) {
-  const cmd = rawText.toLowerCase().trim();
-
-  if (cmd.startsWith("call ")) {
-    const target = rawText.slice(5).trim();
-    if (NativeBridge.callContact(target)) {
-      speak(`Calling ${target}.`);
-      return;
-    }
-  }
-
-  if (cmd.startsWith("open ")) {
-    const app = rawText.slice(5).trim();
-    if (NativeBridge.openApp(app)) {
-      speak(`Opening ${app}.`);
-      return;
-    }
-  }
-
-  if (cmd.includes("flashlight on") || cmd.includes("torch on")) {
-    if (NativeBridge.setFlashlight(true)) {
-      speak("Flashlight enabled.");
-      return;
-    }
-  }
-  if (cmd.includes("flashlight off") || cmd.includes("torch off")) {
-    if (NativeBridge.setFlashlight(false)) {
-      speak("Flashlight disabled.");
-      return;
-    }
-  }
 }
